@@ -23,6 +23,13 @@ struct PCSong: Decodable, Sendable {
     var CatalogIdentity: String?
     var Added: String?
     var Video: String?
+    var DownloadInbox: Bool?
+    var DownloadedAt: String?
+}
+
+struct PCArtist: Decodable, Sendable {
+    var Name: String?
+    var Image: String?
 }
 
 struct PCMix: Decodable, Sendable {
@@ -55,6 +62,24 @@ struct PCManifest: Decodable, Sendable {
     var DisplayName: String?
     var Equalizer: PCEqualizer?
     var TransferFiles: [PCFile]?
+    var ArtistProfiles: [PCArtist]?
+    var HiddenAlbums: [String]?
+    var Typography: String?
+    var CoverAmbience: Bool?
+    var LightIntensity: Double?
+    var LightTransitionSeconds: Double?
+    var RetrowavePulse: Bool?
+    var RetrowaveIntensity: Double?
+    var RetrowaveSensitivity: Double?
+    var RetrowaveDelayMs: Double?
+    var EclipseBackground: Bool?
+    var AnimateVinyl: Bool?
+    var VinylSeconds: Double?
+    var StartupAnimation: Bool?
+    var Compact: Bool?
+    var CoverSize: Double?
+    var DownloadVideos: Bool?
+    var VideoQuality: Int?
 }
 
 enum SyncError: LocalizedError {
@@ -92,9 +117,9 @@ final class PCSync: ObservableObject {
 
     var isRunning: Bool { phase == .connecting || phase == .copying }
 
-    func start(address: String, code: String, clips: Bool, player: PlayerModel) {
+    func start(address: String, code: String, clips: Bool, player: PlayerModel, remote: RemoteDownloads? = nil) {
         guard !isRunning else { return }
-        task = Task { await self.run(address: address, code: code, clips: clips, player: player) }
+        task = Task { await self.run(address: address, code: code, clips: clips, player: player, remote: remote) }
     }
 
     func cancel() { task?.cancel() }
@@ -157,7 +182,7 @@ final class PCSync: ObservableObject {
 
     // MARK: Récupération
 
-    private func run(address: String, code: String, clips: Bool, player: PlayerModel) async {
+    private func run(address: String, code: String, clips: Bool, player: PlayerModel, remote: RemoteDownloads?) async {
         guard let base = PCSync.endpoint(address: address, code: code) else {
             fail("Vérifiez l'adresse du PC (par ex. 192.168.1.20) et le code à 6 chiffres affichés sur le PC dans Velours › Ma tablette.")
             return
@@ -182,6 +207,10 @@ final class PCSync: ObservableObject {
         } catch {
             fail(PCSync.explain(error))
             return
+        }
+        // Velours PC 3.6 : l'iPhone est relié au PC pour les téléchargements (jeton durable).
+        if let remote = remote, let host = base.host {
+            await remote.pair(host: host + ":" + String(base.port ?? 8765), code: base.lastPathComponent)
         }
 
         // 1. Préparer : ce qui est déjà sur l'iPhone n'est pas recopié.
@@ -218,9 +247,14 @@ final class PCSync: ObservableObject {
             let known = existing[identity]
             var song = known ?? Song()
             if known == nil { song.added = PCSync.date(remote.Added) ?? Date() }
-            song.title = PCSync.text(remote.Title, "Sans titre")
-            song.artist = PCSync.text(remote.Artist, "Artiste inconnu")
-            song.album = PCSync.text(remote.Album, "Album inconnu")
+            let keepLocal = known?.localEdit == true
+            if !keepLocal {
+                song.title = PCSync.text(remote.Title, "Sans titre")
+                song.artist = PCSync.text(remote.Artist, "Artiste inconnu")
+                song.album = PCSync.text(remote.Album, "Album inconnu")
+                song.downloadInbox = remote.DownloadInbox ?? false
+            }
+            if let downloaded = PCSync.date(remote.DownloadedAt), downloaded.timeIntervalSince1970 > 86400 { song.downloadedAt = downloaded }
             song.favorite = remote.Favorite ?? song.favorite
             if let seconds = remote.DurationSeconds, seconds.isFinite, seconds > 0 { song.duration = seconds }
             song.trackNumber = remote.TrackNumber ?? 0
@@ -236,7 +270,7 @@ final class PCSync: ObservableObject {
                 song.file = target
                 song.fileSize = size
             }
-            song.cover = cover(for: remote.Cover, keeping: song.cover, reuse: known != nil)
+            if !keepLocal || song.cover == nil { song.cover = cover(for: remote.Cover, keeping: song.cover, reuse: known != nil) }
             if clips, let remoteVideo = remote.Video, !remoteVideo.isEmpty, let videoFile = files[remoteVideo] {
                 let videoSize = videoFile.Size ?? 0
                 let clipReady = store.exists(song.video) && song.videoSize == videoSize && videoSize > 0
@@ -274,6 +308,16 @@ final class PCSync: ObservableObject {
             album.artist = remote.Artist ?? album.artist
             album.cover = cover(for: remote.Cover, keeping: album.cover, reuse: true)
             if let position = albums.firstIndex(where: { $0.title.velourKey == key }) { albums[position] = album } else { albums.append(album) }
+        }
+
+        var profiles = store.data.artistProfiles
+        for remote in manifest.ArtistProfiles ?? [] {
+            let name = PCSync.text(remote.Name, "")
+            guard !name.isEmpty, let image = remote.Image, !image.isEmpty else { continue }
+            let key = name.velourKey
+            let current = profiles.first(where: { $0.name.velourKey == key })
+            let path = cover(for: image, keeping: current?.image, reuse: true)
+            if let i = profiles.firstIndex(where: { $0.name.velourKey == key }) { profiles[i].image = path } else { profiles.append(ArtistProfile(name: name, image: path)) }
         }
 
         // 2. Copier (3 fichiers à la fois).
@@ -326,8 +370,35 @@ final class PCSync: ObservableObject {
         for i in albums.indices {
             if let cover = albums[i].cover, !store.exists(cover) { albums[i].cover = nil }
         }
+        for i in profiles.indices {
+            if let image = profiles[i].image, !store.exists(image) { profiles[i].image = nil }
+        }
         library.mixes = mixes
         library.userAlbums = albums
+        library.artistProfiles = profiles
+        for hidden in manifest.HiddenAlbums ?? [] where !library.hiddenAlbums.contains(where: { $0.velourKey == hidden.velourKey }) {
+            library.hiddenAlbums.append(hidden)
+        }
+        if library.settings.followPCStyle {
+            var s = library.settings
+            if let value = manifest.Typography, ["studio", "editorial", "soft"].contains(value) { s.typography = value }
+            if let value = manifest.CoverAmbience { s.coverAmbience = value }
+            if let value = manifest.LightIntensity, value.isFinite { s.lightIntensity = max(0, min(1, value)) }
+            if let value = manifest.LightTransitionSeconds, value.isFinite { s.lightTransition = max(0.5, min(6, value)) }
+            if let value = manifest.RetrowavePulse { s.eclipsePulse = value }
+            if let value = manifest.RetrowaveIntensity, value.isFinite { s.eclipseIntensity = max(0, min(1, value)) }
+            if let value = manifest.RetrowaveSensitivity, value.isFinite { s.eclipseSensitivity = max(0.5, min(2.5, value)) }
+            if let value = manifest.RetrowaveDelayMs, value.isFinite { s.eclipseDelayMs = max(-250, min(250, value)) }
+            if let value = manifest.EclipseBackground { s.eclipseBackground = value }
+            if let value = manifest.AnimateVinyl { s.animateVinyl = value }
+            if let value = manifest.VinylSeconds, value.isFinite { s.vinylSeconds = max(1, min(30, value)) }
+            if let value = manifest.StartupAnimation { s.startupAnimation = value }
+            if let value = manifest.Compact { s.compact = value }
+            if let value = manifest.CoverSize, value.isFinite { s.coverSize = value }
+            if let value = manifest.DownloadVideos { s.downloadVideos = value }
+            if let value = manifest.VideoQuality { s.videoQuality = value >= 1080 ? 1080 : (value >= 720 ? 720 : 480) }
+            library.settings = s
+        }
         if library.settings.followPCStyle {
             if let accent = manifest.Accent, VeloursTheme.accents.contains(where: { $0.key == accent }) { library.settings.accent = accent }
             if let background = manifest.Background, VeloursTheme.backgrounds.contains(where: { $0.key == background }) { library.settings.background = background }

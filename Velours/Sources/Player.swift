@@ -72,17 +72,47 @@ final class PlayerModel: ObservableObject {
         return audio.duration
     }
 
-    /// Angle du vinyle : 33 tours par minute (un tour toutes les 1,8 s).
+    /// Vitesse du disque : 33⅓ tours (un tour en 1,8 s), 45 tours ou « détendue » (8 s).
+    private var spinRate: Double {
+        guard store.settings.animateVinyl else { return 0 }
+        return 360 / max(1, min(30, store.settings.vinylSeconds))
+    }
+
+    /// Angle du vinyle à cet instant.
     func vinylAngle(at date: Date) -> Double {
         var angle = spinBase
-        if let start = spinStart { angle += date.timeIntervalSince(start) * 200 }
+        if let start = spinStart { angle += max(0, date.timeIntervalSince(start)) * spinRate }
         return angle.truncatingRemainder(dividingBy: 360)
+    }
+
+    /// Le réglage de vitesse a changé : on repart de l'angle actuel.
+    func vinylSpeedChanged() {
+        if let start = spinStart {
+            spinBase = (spinBase + Date().timeIntervalSince(start) * spinRate).truncatingRemainder(dividingBy: 360)
+            spinStart = Date()
+        }
+    }
+
+    /// Fichier de la musique en cours (analyse de l'éclipse).
+    var currentFilePath: String? {
+        guard let song = current, loadedID == song.id else { return nil }
+        return store.fileURL(song.file)?.path
+    }
+
+    /// Position de la musique (sans le clip).
+    func musicPosition() -> Double { audio.position() }
+
+    /// Avancée du morceau, de 0 à 1 (bras de la platine).
+    func progressFraction() -> Double {
+        guard !isClipActive else { return 0 }
+        let total = duration
+        return total > 0 ? max(0, min(1, audio.position() / total)) : 0
     }
 
     private func setPlaying(_ playing: Bool) {
         if playing && spinStart == nil { spinStart = Date() }
         if !playing, let start = spinStart {
-            spinBase = (spinBase + Date().timeIntervalSince(start) * 200).truncatingRemainder(dividingBy: 360)
+            spinBase = (spinBase + Date().timeIntervalSince(start) * spinRate).truncatingRemainder(dividingBy: 360)
             spinStart = nil
         }
         isPlaying = playing

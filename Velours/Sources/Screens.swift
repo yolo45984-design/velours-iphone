@@ -37,8 +37,8 @@ struct AlbumCard: View {
         VStack(alignment: .leading, spacing: 6) {
             CoverView(path: cover, size: width, radius: 14)
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
-            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.text).lineLimit(1)
-            Text(subtitle).font(.system(size: 12)).foregroundStyle(theme.muted).lineLimit(1)
+            Text(title).font(.ui(size: 15, weight: .semibold)).foregroundStyle(theme.text).lineLimit(1)
+            Text(subtitle).font(.ui(size: 12)).foregroundStyle(theme.muted).lineLimit(1)
         }
         .frame(width: width)
     }
@@ -65,12 +65,12 @@ struct ClipCard: View {
             LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                    Text(song.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                    Text(song.title).font(.ui(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(song.artist).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
                 Spacer()
                 Image(systemName: "play.fill")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.ui(size: 15, weight: .bold))
                     .foregroundStyle(theme.ink)
                     .frame(width: 38, height: 38)
                     .background(theme.accent, in: Circle())
@@ -125,170 +125,12 @@ struct HeroHeader: View {
                     .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
             }
             .frame(height: 270)
-            Text(label.uppercased()).font(.system(size: 11, weight: .bold)).tracking(1.4).foregroundStyle(theme.accent)
+            Text(label.uppercased()).font(.ui(size: 11, weight: .bold)).tracking(1.4).foregroundStyle(theme.accent)
             Text(title).font(.display(28)).foregroundStyle(theme.text).multilineTextAlignment(.center)
-            Text(subtitle).font(.system(size: 14)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
+            Text(subtitle).font(.ui(size: 14)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .coverGlow(cover, into: $glow)
-    }
-}
-
-// MARK: - Accueil
-
-struct HomeView: View {
-    @EnvironmentObject var store: LibraryStore
-    @EnvironmentObject var player: PlayerModel
-    @EnvironmentObject var importer: Importer
-    @Binding var tab: Int
-    @State private var showImporter = false
-    @State private var glow: Color = .clear
-
-    var body: some View {
-        let theme = store.theme
-        let clips = store.clipSongs
-        let albums = Array(store.albums.prefix(16))
-        let artists = Array(store.artists.sorted { $0.songCount > $1.songCount }.prefix(16))
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("velours").font(.brand(40)).foregroundStyle(theme.accent)
-                    Text("VOTRE MUSIQUE. VOTRE ESPACE.").font(.system(size: 10, weight: .semibold)).tracking(2).foregroundStyle(theme.muted)
-                }
-                .padding(.top, 4)
-
-                if store.songs.isEmpty {
-                    welcome(theme)
-                } else {
-                    if let song = player.displayed { nowCard(song, theme) }
-
-                    if !clips.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SectionTitle(title: "Clips vidéo", subtitle: "\(clips.count) clip(s) sur votre iPhone")
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(spacing: 14) {
-                                    ForEach(clips.prefix(12)) { song in
-                                        Button { player.openClip(song) } label: { ClipCard(song: song, height: 170).frame(width: 290) }
-                                            .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "Vos albums")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 14) {
-                                ForEach(albums) { album in
-                                    NavigationLink { AlbumDetailView(albumID: album.id) } label: {
-                                        AlbumCard(title: album.title, subtitle: album.artist, cover: album.cover, width: 150)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-
-                    if !store.data.mixes.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SectionTitle(title: "Vos playlists")
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(alignment: .top, spacing: 14) {
-                                    ForEach(store.data.mixes) { mix in
-                                        NavigationLink { PlaylistDetailView(mixID: mix.id) } label: {
-                                            AlbumCard(title: mix.name, subtitle: "\(mix.songIDs.count) titre(s)", cover: store.mixCover(mix), width: 150)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "Artistes")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 16) {
-                                ForEach(artists) { artist in
-                                    NavigationLink { ArtistView(name: artist.name) } label: {
-                                        VStack(spacing: 8) {
-                                            CoverView(path: artist.cover, size: 96, radius: 48)
-                                            Text(artist.name).font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text).lineLimit(1)
-                                        }
-                                        .frame(width: 104)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionTitle(title: "Ajoutés récemment")
-                        SongList(songs: Array(store.recentSongs.prefix(8)))
-                    }
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
-        }
-        .background(
-            ZStack {
-                theme.background
-                RadialGradient(colors: [glow.opacity(0.35), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
-            }
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 1.2), value: glow)
-        )
-        .coverGlow(player.displayed?.cover, into: $glow)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { SettingsView() } label: { Image(systemName: "gearshape.fill").foregroundStyle(theme.text) }
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .miniPlayer()
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { await importer.importFiles(urls) } }
-        }
-    }
-
-    private func welcome(_ theme: VeloursTheme) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Votre musique, sur votre iPhone.").font(.display(28)).foregroundStyle(theme.text)
-            Text("Récupérez toute votre bibliothèque Velours PC — musiques, pochettes, playlists et clips vidéo — par le Wi-Fi. Ou importez des fichiers depuis l'app Fichiers.")
-                .font(.system(size: 15)).foregroundStyle(theme.muted)
-            NavigationLink { SyncView() } label: {
-                Label("Récupérer ma bibliothèque PC", systemImage: "wifi").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(AccentButtonStyle(accent: theme.accent, ink: theme.ink))
-            Button { showImporter = true } label: {
-                Label("Importer depuis Fichiers", systemImage: "folder").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(AccentButtonStyle(accent: theme.accent, ink: theme.ink, filled: false))
-        }
-        .padding(22)
-        .background(theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func nowCard(_ song: Song, _ theme: VeloursTheme) -> some View {
-        Button { player.showNowPlaying = true } label: {
-            HStack(spacing: 14) {
-                CoverView(path: song.cover, size: 74, radius: 12)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(player.isClipActive ? "CLIP VIDÉO" : (player.isPlaying ? "EN ÉCOUTE" : "EN PAUSE"))
-                        .font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundStyle(theme.accent)
-                    Text(song.title).font(.display(19)).foregroundStyle(theme.text).lineLimit(1)
-                    Text(song.artist).font(.system(size: 13)).foregroundStyle(theme.muted).lineLimit(1)
-                }
-                Spacer()
-                Image(systemName: "chevron.up").foregroundStyle(theme.muted)
-            }
-            .padding(14)
-            .background(theme.panel.opacity(0.9), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -297,18 +139,24 @@ struct HomeView: View {
 struct LibraryView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var importer: Importer
+    @EnvironmentObject var player: PlayerModel
     @State private var mode = 0
     @State private var query = ""
     @State private var showImporter = false
+    @State private var selecting = false
+    @State private var selection = Set<UUID>()
 
     var body: some View {
         let theme = store.theme
+        let base: [Song] = mode == 2 ? store.favoriteSongs : (mode == 3 ? store.recentSongs : (mode == 4 ? store.clipSongs : store.sorted(store.songs)))
+        let songs = store.search(query, in: base)
         List {
             Picker("Affichage", selection: $mode) {
                 Text("Titres").tag(0)
                 Text("Artistes").tag(1)
                 Text("Favoris").tag(2)
                 Text("Récents").tag(3)
+                Text("Clips").tag(4)
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
@@ -319,29 +167,41 @@ struct LibraryView: View {
                 ForEach(artists) { artist in
                     NavigationLink { ArtistView(name: artist.name) } label: {
                         HStack(spacing: 12) {
-                            CoverView(path: artist.cover, size: 50, radius: 25)
+                            ArtistPortrait(name: artist.name, size: 50)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(artist.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.text)
-                                Text("\(artist.songCount) titre(s)").font(.system(size: 13)).foregroundStyle(theme.muted)
+                                Text(artist.name).font(.ui(size: 16, weight: .semibold)).foregroundStyle(theme.text)
+                                Text("\(artist.songCount) titre(s)").font(.ui(size: 13)).foregroundStyle(theme.muted)
                             }
                         }
                     }
                     .listRowBackground(Color.clear)
                 }
+            } else if mode == 4 && songs.isEmpty {
+                EmptyState(icon: "play.rectangle", title: "Aucun clip pour l'instant",
+                           text: "Cochez « Avec le clip vidéo » en téléchargeant, ou touchez un titre longuement › Télécharger le clip vidéo. Les clips de Velours PC arrivent avec Récupérer ma bibliothèque PC.")
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            } else if mode == 4 {
+                ForEach(songs) { song in
+                    Button { player.openClip(song) } label: { ClipCard(song: song, height: 200) }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             } else {
-                let base: [Song] = mode == 2 ? store.favoriteSongs : (mode == 3 ? store.recentSongs : store.sorted(store.songs))
-                let songs = store.search(query, in: base)
                 if songs.isEmpty {
                     EmptyState(icon: mode == 2 ? "heart" : "music.note",
                                title: mode == 2 ? "Aucun favori" : (store.songs.isEmpty ? "Bibliothèque vide" : "Aucun résultat"),
-                               text: mode == 2 ? "Glissez un titre vers la droite pour l'ajouter à vos favoris." : "Récupérez votre bibliothèque PC dans Réglages, ou importez des fichiers.")
+                               text: mode == 2 ? "Glissez un titre vers la droite pour l'ajouter à vos favoris." : "Récupérez votre bibliothèque PC dans Réglages, téléchargez une musique, ou importez des fichiers.")
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else {
-                    PlayButtons(songs: songs)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    SongList(songs: songs)
+                    if !selecting {
+                        PlayButtons(songs: songs)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    SongList(songs: songs, selection: selecting ? $selection : nil)
                 }
             }
         }
@@ -349,6 +209,11 @@ struct LibraryView: View {
         .searchable(text: $query, prompt: "Titre, artiste, album")
         .navigationTitle("Bibliothèque")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if mode != 1 && mode != 4 && !songs.isEmpty {
+                    Button(selecting ? "OK" : "Sélectionner") { selecting.toggle(); selection.removeAll() }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Trier par", selection: Binding(get: { store.settings.sort }, set: { value in store.updateSettings { $0.sort = value } })) {
@@ -365,7 +230,16 @@ struct LibraryView: View {
                 }
             }
         }
-        .veloursPage(theme)
+        .scrollContentBackground(.hidden)
+        .background(VeloursBackdrop())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if selecting {
+                SelectionBar(selection: $selection, ordered: songs) { selecting = false }
+            } else if player.displayed != nil {
+                MiniPlayer().padding(.horizontal, 10).padding(.bottom, 6)
+            }
+        }
+        .onChange(of: mode) { _, _ in selecting = false; selection.removeAll() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await importer.importFiles(urls) } }
         }
@@ -374,6 +248,7 @@ struct LibraryView: View {
 
 struct ArtistView: View {
     @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var actions: SongActions
     let name: String
 
     var body: some View {
@@ -381,9 +256,21 @@ struct ArtistView: View {
         let songs = store.artistSongs(name)
         let albumCount = Set(songs.map { $0.album.velourKey }).count
         List {
-            HeroHeader(label: "Artiste", title: name, subtitle: "\(songs.count) titre(s) · \(albumCount) album(s)", cover: songs.first(where: { $0.cover != nil })?.cover, round: true)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            VStack(spacing: 14) {
+                ArtistPortrait(name: name, size: 200)
+                    .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
+                Text("ARTISTE").font(.ui(size: 11, weight: .bold)).tracking(1.4).foregroundStyle(theme.accent)
+                Text(name).font(.display(28)).foregroundStyle(theme.text).multilineTextAlignment(.center)
+                Text("\(songs.count) titre(s) · \(albumCount) album(s)").font(.ui(size: 14)).foregroundStyle(theme.muted)
+                Button { actions.artistPhoto = ArtistRequest(name: name) } label: {
+                    Label("Changer la photo", systemImage: "camera")
+                }
+                .font(.ui(size: 13, weight: .semibold))
+                .foregroundStyle(theme.accent)
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             PlayButtons(songs: songs)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -400,21 +287,26 @@ struct ArtistView: View {
 
 struct AlbumsView: View {
     @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var actions: SongActions
     @State private var query = ""
 
     var body: some View {
         let theme = store.theme
         let albums = store.albums.filter { query.isEmpty || ($0.title + " " + $0.artist).velourKey.contains(query.velourKey) }
+        let columns = store.settings.coverSize > 200 ? 1 : (store.settings.coverSize < 150 ? 3 : 2)
         ScrollView {
             if albums.isEmpty {
                 EmptyState(icon: "square.stack", title: "Aucun album", text: "Vos albums apparaissent ici dès que votre musique est sur l'iPhone.")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: columns), spacing: 20) {
                     ForEach(albums) { album in
                         NavigationLink { AlbumDetailView(albumID: album.id) } label: {
                             AlbumCard(title: album.title, subtitle: album.artist, cover: album.cover)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { actions.editAlbum = album } label: { Label("Personnaliser l’album", systemImage: "paintbrush") }
+                        }
                     }
                 }
                 .padding(.horizontal, 18)
@@ -423,12 +315,23 @@ struct AlbumsView: View {
         }
         .searchable(text: $query, prompt: "Album ou artiste")
         .navigationTitle("Albums")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { actions.createAlbum = SongSelectionRequest(songIDs: []) } label: { Label("Créer un album", systemImage: "plus") }
+                    if !store.data.hiddenAlbums.isEmpty {
+                        Button { store.restoreAlbums() } label: { Label("Restaurer des albums (\(store.data.hiddenAlbums.count))", systemImage: "arrow.uturn.backward") }
+                    }
+                } label: { Image(systemName: "plus.circle") }
+            }
+        }
         .veloursPage(theme)
     }
 }
 
 struct AlbumDetailView: View {
     @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var actions: SongActions
     let albumID: String
 
     var body: some View {
@@ -448,6 +351,16 @@ struct AlbumDetailView: View {
         .listStyle(.plain)
         .navigationTitle(album?.title ?? "Album")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let album = album {
+                        Button { actions.editAlbum = album } label: { Label("Personnaliser l’album", systemImage: "paintbrush") }
+                        Button { actions.playlistSongs = SongSelectionRequest(songIDs: album.songIDs) } label: { Label("Ajouter à une playlist…", systemImage: "music.note.list") }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
         .veloursPage(theme)
     }
 }
@@ -456,20 +369,19 @@ struct AlbumDetailView: View {
 
 struct PlaylistsView: View {
     @EnvironmentObject var store: LibraryStore
-    @State private var askName = false
-    @State private var newName = ""
+    @EnvironmentObject var actions: SongActions
 
     var body: some View {
         let theme = store.theme
         List {
-            Button { askName = true } label: {
+            Button { actions.editMix = MixEditRequest(mixID: nil) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.ui(size: 20, weight: .semibold))
                         .foregroundStyle(theme.ink)
                         .frame(width: 58, height: 58)
                         .background(theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    Text("Nouvelle playlist").font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.accent)
+                    Text("Nouvelle playlist").font(.ui(size: 16, weight: .semibold)).foregroundStyle(theme.accent)
                 }
             }
             .listRowBackground(Color.clear)
@@ -478,12 +390,15 @@ struct PlaylistsView: View {
                     HStack(spacing: 12) {
                         CoverView(path: store.mixCover(mix), size: 58, radius: 12)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(mix.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(theme.text)
-                            Text("\(mix.songIDs.count) titre(s)" + (mix.fromPC ? " · depuis le PC" : "")).font(.system(size: 13)).foregroundStyle(theme.muted)
+                            Text(mix.name).font(.ui(size: 16, weight: .semibold)).foregroundStyle(theme.text)
+                            Text("\(mix.songIDs.count) titre(s)" + (mix.fromPC ? " · depuis le PC" : "")).font(.ui(size: 13)).foregroundStyle(theme.muted)
                         }
                     }
                 }
                 .listRowBackground(Color.clear)
+                .contextMenu {
+                    Button { actions.editMix = MixEditRequest(mixID: mix.id) } label: { Label("Personnaliser la playlist", systemImage: "paintbrush") }
+                }
             }
             .onDelete { offsets in
                 let ids = offsets.map { store.data.mixes[$0].id }
@@ -493,11 +408,6 @@ struct PlaylistsView: View {
         .listStyle(.plain)
         .navigationTitle("Playlists")
         .veloursPage(theme)
-        .alert("Nouvelle playlist", isPresented: $askName) {
-            TextField("Nom", text: $newName)
-            Button("Créer") { store.createMix(newName); newName = "" }
-            Button("Annuler", role: .cancel) { newName = "" }
-        }
     }
 }
 
@@ -548,6 +458,7 @@ struct PlaylistDetailView: View {
             ToolbarItem(placement: .topBarTrailing) { EditButton() }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { actions.editMix = MixEditRequest(mixID: mixID) } label: { Label("Personnaliser la playlist", systemImage: "paintbrush") }
                     Button { newName = mix?.name ?? ""; askRename = true } label: { Label("Renommer", systemImage: "pencil") }
                     Button(role: .destructive) { askDelete = true } label: { Label("Supprimer la playlist", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -586,7 +497,7 @@ struct SongPicker: View {
                     HStack {
                         SongRow(song: song)
                         Image(systemName: selection.contains(song.id) ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 22))
+                            .font(.ui(size: 22))
                             .foregroundStyle(selection.contains(song.id) ? theme.accent : theme.muted)
                     }
                 }

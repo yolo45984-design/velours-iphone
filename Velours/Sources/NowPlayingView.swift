@@ -5,6 +5,8 @@ import AVKit
 struct NowPlayingView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var player: PlayerModel
+    @EnvironmentObject var actions: SongActions
+    @EnvironmentObject var remote: RemoteDownloads
     @Environment(\.dismiss) private var dismiss
     @State private var glow: Color = .clear
     @State private var dragging = false
@@ -36,6 +38,7 @@ struct NowPlayingView: View {
             .padding(.bottom, 10)
         }
         .coverGlow(song?.cover, into: $glow)
+        .modifier(SongActionHost(active: true))
         .sheet(isPresented: $showQueue) { QueueView() }
         .sheet(isPresented: $showEqualizer) { NavigationStack { EqualizerView() } }
         .sheet(isPresented: $showPlaylist) {
@@ -48,38 +51,44 @@ struct NowPlayingView: View {
 
     private func backdrop(_ theme: VeloursTheme) -> some View {
         ZStack {
-            theme.background
-            RadialGradient(colors: [glow.opacity(0.55), glow.opacity(0.12), .clear], center: .top, startRadius: 20, endRadius: 560)
+            VeloursBackdrop(eclipse: false)
+            RadialGradient(colors: [glow.opacity(0.42), glow.opacity(0.1), .clear], center: .top, startRadius: 20, endRadius: 560)
+                .opacity(store.settings.coverAmbience ? 1 : 0.5)
             LinearGradient(colors: [.clear, theme.background.opacity(0.85)], startPoint: .center, endPoint: .bottom)
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 1.4), value: glow)
+        .animation(.easeInOut(duration: max(0.5, min(6, store.settings.lightTransition))), value: glow)
     }
 
     private func topBar(_ theme: VeloursTheme) -> some View {
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.ui(size: 18, weight: .semibold))
                     .frame(width: 40, height: 40)
                     .background(theme.text.opacity(0.08), in: Circle())
             }
             Spacer()
             Text(player.isClipActive ? "CLIP VIDÉO" : "EN ÉCOUTE")
-                .font(.system(size: 12, weight: .bold))
+                .font(.ui(size: 12, weight: .bold))
                 .tracking(1.6)
                 .foregroundStyle(theme.muted)
             Spacer()
             Menu {
                 if let song = player.displayed {
+                    Button { actions.editSong = song } label: { Label("Modifier le titre et sa pochette", systemImage: "pencil") }
                     Button { showPlaylist = true } label: { Label("Ajouter à une playlist…", systemImage: "music.note.list") }
+                    Button { actions.albumSongs = SongSelectionRequest(songIDs: [song.id]) } label: { Label("Ajouter à un album…", systemImage: "square.stack") }
                     Button { store.toggleFavorite(song.id) } label: { Label("Favori", systemImage: "heart") }
+                    if !store.hasClip(song) {
+                        Button { remote.requestClip(for: song) } label: { Label("Télécharger le clip vidéo (par le PC)", systemImage: "arrow.down.circle") }
+                    }
                 }
                 Button { showEqualizer = true } label: { Label("Égaliseur", systemImage: "slider.vertical.3") }
                 Button { showQueue = true } label: { Label("File de lecture", systemImage: "list.bullet") }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.ui(size: 18, weight: .semibold))
                     .frame(width: 40, height: 40)
                     .background(theme.text.opacity(0.08), in: Circle())
             }
@@ -108,7 +117,7 @@ struct NowPlayingView: View {
                     .onTapGesture { player.toggleClip() }
                 if !player.clipPlaying {
                     Image(systemName: "play.circle.fill")
-                        .font(.system(size: 64))
+                        .font(.ui(size: 64))
                         .foregroundStyle(.white.opacity(0.9))
                         .shadow(radius: 10)
                         .allowsHitTesting(false)
@@ -116,9 +125,20 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            VinylView(coverPath: song?.cover, glow: glow)
-                .frame(maxWidth: 400)
-                .frame(maxWidth: .infinity)
+            GeometryReader { proxy in
+                let side = min(proxy.size.width, proxy.size.height, 420)
+                let extra: CGFloat = 90
+                ZStack {
+                    if store.settings.eclipseBackground {
+                        EclipseLayer(placement: .around(CGPoint(x: (proxy.size.width + extra * 2) / 2, y: (proxy.size.height + extra * 2) / 2), side * 0.44))
+                            .frame(width: proxy.size.width + extra * 2, height: proxy.size.height + extra * 2)
+                    }
+                    VinylDeck(coverPath: song?.cover)
+                        .frame(width: side, height: side)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -131,7 +151,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(theme.text)
                     .lineLimit(2)
                 Text(song.map { $0.artist + " · " + $0.album } ?? "Choisissez un titre dans votre bibliothèque")
-                    .font(.system(size: 15))
+                    .font(.ui(size: 15))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
             }
@@ -139,7 +159,7 @@ struct NowPlayingView: View {
             if let song = song {
                 Button { store.toggleFavorite(song.id) } label: {
                     Image(systemName: favorite ? "heart.fill" : "heart")
-                        .font(.system(size: 24))
+                        .font(.ui(size: 24))
                         .foregroundStyle(favorite ? theme.accent : theme.text)
                         .frame(width: 44, height: 44)
                 }
@@ -167,7 +187,7 @@ struct NowPlayingView: View {
                     Spacer()
                     Text("-" + formatTime(max(0, total - current)))
                 }
-                .font(.system(size: 12).monospacedDigit())
+                .font(.ui(size: 12).monospacedDigit())
                 .foregroundStyle(theme.muted)
             }
         }
@@ -177,18 +197,18 @@ struct NowPlayingView: View {
         HStack {
             Button { player.toggleShuffle() } label: {
                 Image(systemName: "shuffle")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.ui(size: 19, weight: .semibold))
                     .foregroundStyle(player.shuffle ? theme.accent : theme.muted)
                     .frame(width: 44, height: 44)
             }
             Spacer()
             Button { player.previous() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 28)).frame(width: 54, height: 54)
+                Image(systemName: "backward.fill").font(.ui(size: 28)).frame(width: 54, height: 54)
             }
             Spacer()
             Button { player.toggle() } label: {
                 Image(systemName: player.anyPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.ui(size: 32, weight: .bold))
                     .foregroundStyle(theme.ink)
                     .frame(width: 80, height: 80)
                     .background(theme.accent, in: Circle())
@@ -196,12 +216,12 @@ struct NowPlayingView: View {
             }
             Spacer()
             Button { player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 28)).frame(width: 54, height: 54)
+                Image(systemName: "forward.fill").font(.ui(size: 28)).frame(width: 54, height: 54)
             }
             Spacer()
             Button { player.cycleRepeat() } label: {
                 Image(systemName: player.repeatMode == 2 ? "repeat.1" : "repeat")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.ui(size: 19, weight: .semibold))
                     .foregroundStyle(player.repeatMode > 0 ? theme.accent : theme.muted)
                     .frame(width: 44, height: 44)
             }
@@ -232,7 +252,7 @@ struct NowPlayingView: View {
             }
             Spacer()
             Button { showQueue = true } label: {
-                Image(systemName: "list.bullet").font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "list.bullet").font(.ui(size: 19, weight: .semibold)).frame(width: 40, height: 40)
             }
             .buttonStyle(.plain)
             .foregroundStyle(theme.text)
@@ -249,7 +269,7 @@ struct NowPlayingView: View {
                     .ignoresSafeArea()
                 Button { player.clipFullscreen = false } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.ui(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
                         .background(.ultraThinMaterial, in: Circle())

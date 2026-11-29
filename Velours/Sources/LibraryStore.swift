@@ -6,8 +6,14 @@ import UIKit
 /// Les fichiers sont rangés dans Documents/Velours (visible dans l'app Fichiers).
 @MainActor
 final class LibraryStore: ObservableObject {
-    @Published var data = LibraryData()
+    @Published var data = LibraryData() {
+        didSet {
+            if Typography.scheme != data.settings.typography { Typography.scheme = data.settings.typography }
+        }
+    }
     @Published var lastError: String? = nil
+    /// Couleurs de la pochette en cours (Velours PC : « La couleur de votre musique »).
+    @Published var ambient: AmbientPalette? = nil
 
     let root: URL
     let inbox: URL
@@ -23,6 +29,7 @@ final class LibraryStore: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         load()
+        Typography.scheme = data.settings.typography
     }
 
     var libraryFile: URL { root.appendingPathComponent("library.json") }
@@ -90,7 +97,13 @@ final class LibraryStore: ObservableObject {
 
     var songs: [Song] { data.songs }
     var settings: AppSettings { data.settings }
-    var theme: VeloursTheme { VeloursTheme(accentKey: data.settings.accent, backgroundKey: data.settings.background) }
+    var theme: VeloursTheme {
+        VeloursTheme(accentKey: data.settings.accent, backgroundKey: data.settings.background,
+                     ambient: data.settings.coverAmbience ? ambient : nil,
+                     intensity: max(0, min(1, data.settings.lightIntensity)))
+    }
+    /// Thème sans les couleurs de la pochette (aperçus dans les réglages).
+    var manualTheme: VeloursTheme { VeloursTheme(accentKey: data.settings.accent, backgroundKey: data.settings.background) }
 
     func song(_ id: UUID) -> Song? {
         guard let i = index[id], i < data.songs.count, data.songs[i].id == id else {
@@ -106,6 +119,11 @@ final class LibraryStore: ObservableObject {
     var clipSongs: [Song] { data.songs.filter { hasClip($0) }.sorted { $0.added > $1.added } }
 
     var recentSongs: [Song] { Array(data.songs.sorted { $0.added > $1.added }.prefix(100)) }
+
+    /// « Téléchargés récemment » : à classer dans vos albums, les plus récents en premier.
+    var inboxSongs: [Song] {
+        data.songs.filter { $0.downloadInbox }.sorted { ($0.downloadedAt ?? $0.added) > ($1.downloadedAt ?? $1.added) }
+    }
 
     var favoriteSongs: [Song] { sorted(data.songs.filter { $0.favorite }) }
 
@@ -152,8 +170,9 @@ final class LibraryStore: ObservableObject {
             }
         }
         var result: [AlbumGroup] = []
+        let hidden = Set(data.hiddenAlbums.map { $0.velourKey })
         for key in order {
-            guard var group = groups[key] else { continue }
+            guard var group = groups[key], !hidden.contains(key) else { continue }
             if let counts = artistsByAlbum[key] {
                 if counts.count > 2 { group.artist = "Artistes variés" }
                 else if let best = counts.max(by: { $0.value < $1.value }) { group.artist = best.key }
@@ -290,6 +309,7 @@ final class LibraryStore: ObservableObject {
         let settings = data.settings
         data = LibraryData()
         data.settings = settings
+        ambient = nil
         saveNow()
     }
 
@@ -303,6 +323,7 @@ final class LibraryStore: ObservableObject {
         }
         for mix in data.mixes { if let cover = mix.cover { used.insert(cover) } }
         for album in data.userAlbums { if let cover = album.cover { used.insert(cover) } }
+        for profile in data.artistProfiles { if let image = profile.image { used.insert(image) } }
         for folder in ["Music", "Covers", "Clips"] {
             let directory = root.appendingPathComponent(folder, isDirectory: true)
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { continue }
@@ -310,6 +331,150 @@ final class LibraryStore: ObservableObject {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
             }
         }
+    }
+
+    // MARK: Personnalisation (titres, albums, artistes, playlists)
+
+    /// Enregistre une image choisie par l'utilisateur dans Covers/ (JPEG, 1400 px au plus).
+    func saveCoverImage(_ image: UIImage) -> String? {
+        let side = max(image.size.width, image.size.height)
+        var picture = image
+        if side > 1400 {
+            let factor = 1400 / side
+            let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            picture = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        }
+        guard let jpeg = picture.jpegData(compressionQuality: 0.9) else { return nil }
+        let relative = "Covers/\(UUID().uuidString).jpg"
+        guard let url = fileURL(relative) else { return nil }
+        do { try jpeg.write(to: url, options: .atomic) } catch { lastError = "Image impossible à enregistrer."; return nil }
+        return relative
+    }
+
+    func editSong(_ id: UUID, title: String, artist: String, album: String, cover: String?) {
+        update(id) { song in
+            let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanAlbum = album.trimmingCharacters(in: .whitespacesAndNewlines)
+            song.title = cleanTitle.isEmpty ? song.title : cleanTitle
+            song.artist = cleanArtist.isEmpty ? "Artiste inconnu" : cleanArtist
+            song.album = cleanAlbum.isEmpty ? "Album inconnu" : cleanAlbum
+            song.cover = cover
+            song.localEdit = true
+        }
+        collectGarbage()
+    }
+
+    func setFavorite(_ ids: [UUID], _ value: Bool) {
+        let set = Set(ids)
+        for i in data.songs.indices where set.contains(data.songs[i].id) { data.songs[i].favorite = value }
+        save()
+    }
+
+    /// Ajoute des titres à un album : ils prennent son nom, son artiste et sa pochette (comme Velours PC).
+    @discardableResult
+    func addToAlbum(_ album: AlbumGroup, songs ids: [UUID]) -> Int {
+        let set = Set(ids)
+        var count = 0
+        for i in data.songs.indices where set.contains(data.songs[i].id) {
+            if data.songs[i].album.velourKey == album.id {
+                if data.songs[i].downloadInbox { data.songs[i].downloadInbox = false; count += 1 }
+                continue
+            }
+            data.songs[i].album = album.title
+            data.songs[i].artist = album.artist.isEmpty || album.artist == "Artistes variés" ? data.songs[i].artist : album.artist
+            if let cover = album.cover, exists(cover) { data.songs[i].cover = cover }
+            data.songs[i].downloadInbox = false
+            data.songs[i].localEdit = true
+            count += 1
+        }
+        save()
+        return count
+    }
+
+    /// Crée un album personnel, même vide.
+    func createAlbum(title: String, artist: String, cover: String?, songs ids: [UUID]) -> AlbumGroup? {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return nil }
+        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = cleanTitle.velourKey
+        if albums.contains(where: { $0.id == key }) {
+            lastError = "Cet album existe déjà. Ouvrez-le pour ajouter des titres."
+            return nil
+        }
+        data.hiddenAlbums.removeAll { $0.velourKey == key }
+        data.userAlbums.append(UserAlbum(title: cleanTitle, artist: cleanArtist.isEmpty ? "Artiste inconnu" : cleanArtist, cover: cover))
+        let group = AlbumGroup(id: key, title: cleanTitle, artist: cleanArtist.isEmpty ? "Artiste inconnu" : cleanArtist, cover: cover, songIDs: [])
+        addToAlbum(group, songs: ids)
+        return albums.first(where: { $0.id == key })
+    }
+
+    /// Renomme un album et change sa pochette pour tous ses titres.
+    func editAlbum(_ album: AlbumGroup, title: String, artist: String, cover: String?) {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return }
+        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let set = Set(album.songIDs)
+        for i in data.songs.indices where set.contains(data.songs[i].id) {
+            data.songs[i].album = cleanTitle
+            if !cleanArtist.isEmpty && cleanArtist != "Artistes variés" { data.songs[i].artist = cleanArtist }
+            if let cover = cover { data.songs[i].cover = cover }
+            data.songs[i].localEdit = true
+        }
+        data.userAlbums.removeAll { $0.title.velourKey == album.id || $0.title.velourKey == cleanTitle.velourKey }
+        data.userAlbums.append(UserAlbum(title: cleanTitle, artist: cleanArtist, cover: cover))
+        save()
+        collectGarbage()
+    }
+
+    /// « Supprimer l'album » : il disparaît des albums, ses titres restent dans la bibliothèque.
+    func hideAlbum(_ album: AlbumGroup) {
+        data.userAlbums.removeAll { $0.title.velourKey == album.id }
+        if !data.hiddenAlbums.contains(where: { $0.velourKey == album.id }) { data.hiddenAlbums.append(album.title) }
+        save()
+    }
+
+    func restoreAlbums() {
+        data.hiddenAlbums.removeAll()
+        save()
+    }
+
+    func updateMix(_ id: String?, name: String, details: String, cover: String?) -> String {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = id, let i = data.mixes.firstIndex(where: { $0.id == id }) {
+            data.mixes[i].name = clean.isEmpty ? data.mixes[i].name : clean
+            data.mixes[i].details = details.trimmingCharacters(in: .whitespacesAndNewlines)
+            data.mixes[i].cover = cover
+            save()
+            collectGarbage()
+            return id
+        }
+        var mix = Mix()
+        mix.name = clean.isEmpty ? "Nouvelle playlist" : clean
+        mix.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        mix.cover = cover
+        data.mixes.append(mix)
+        save()
+        return mix.id
+    }
+
+    func artistImage(_ name: String) -> String? {
+        let key = name.velourKey
+        guard let profile = data.artistProfiles.first(where: { $0.name.velourKey == key }), let image = profile.image, exists(image) else { return nil }
+        return image
+    }
+
+    func setArtistImage(_ name: String, _ image: String?) {
+        let key = name.velourKey
+        if let i = data.artistProfiles.firstIndex(where: { $0.name.velourKey == key }) {
+            data.artistProfiles[i].image = image
+        } else {
+            data.artistProfiles.append(ArtistProfile(name: name, image: image))
+        }
+        save()
+        collectGarbage()
     }
 
     // MARK: Statistiques

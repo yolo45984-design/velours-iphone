@@ -5,12 +5,20 @@ struct SettingsView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var player: PlayerModel
     @EnvironmentObject var importer: Importer
+    @EnvironmentObject var remote: RemoteDownloads
+    @EnvironmentObject var eclipse: EclipseEngine
     @State private var showImporter = false
     @State private var askErase = false
     @State private var askRemoveClips = false
+    @State private var askForget = false
+    @State private var replayIntro = false
     @State private var sizes: (music: Int64, clips: Int64, covers: Int64) = (0, 0, 0)
 
     private func setting(_ keyPath: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
+        Binding(get: { store.settings[keyPath: keyPath] }, set: { value in store.updateSettings { $0[keyPath: keyPath] = value } })
+    }
+
+    private func number(_ keyPath: WritableKeyPath<AppSettings, Double>) -> Binding<Double> {
         Binding(get: { store.settings[keyPath: keyPath] }, set: { value in store.updateSettings { $0[keyPath: keyPath] = value } })
     }
 
@@ -18,23 +26,32 @@ struct SettingsView: View {
         let theme = store.theme
         Form {
             Section {
-                NavigationLink { SyncView() } label: {
-                    Label("Récupérer ma bibliothèque PC", systemImage: "wifi")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("PENSEZ VOTRE ESPACE").font(.ui(size: 10, weight: .bold)).tracking(1.6).foregroundStyle(theme.accent)
+                    Text("Réglages").font(.display(30)).foregroundStyle(theme.text)
+                    Text("Des couleurs aux pochettes : composez une expérience qui vous ressemble.").font(.ui(size: 13)).foregroundStyle(theme.muted)
                 }
-                Button { showImporter = true } label: {
-                    Label("Importer depuis Fichiers", systemImage: "folder")
+                .padding(.vertical, 4)
+            }
+            .listRowBackground(Color.clear)
+
+            Section {
+                NavigationLink { SyncView() } label: { Label("Récupérer ma bibliothèque PC", systemImage: "wifi") }
+                HStack {
+                    Label(remote.paired ? "Relié à Velours PC" + (remote.pcName.isEmpty ? "" : " · " + remote.pcName) : "Téléchargements : iPhone pas encore relié", systemImage: "arrow.down.circle")
+                    Spacer()
                 }
-                Button { Task { await importer.importInbox() } } label: {
-                    Label("Importer le dossier « À importer »", systemImage: "tray.and.arrow.down")
+                if remote.paired {
+                    Button("Oublier ce PC", role: .destructive) { askForget = true }
                 }
             } header: {
-                Text("Votre musique")
+                Text("Toute ma musique sur mes appareils")
             } footer: {
-                Text("Vous pouvez aussi déposer vos musiques dans Fichiers › Sur mon iPhone › Velours › À importer : elles sont ajoutées à l'ouverture de Velours.")
+                Text("Une récupération copie musiques, pochettes, playlists, photos d’artistes et clips. Elle relie aussi l’iPhone à Velours PC (3.6 ou plus récent) pour l’onglet Télécharger.")
             }
             .listRowBackground(theme.panel)
 
-            Section("Couleur d'accent") {
+            Section("Votre signature visuelle") {
                 HStack(spacing: 14) {
                     ForEach(VeloursTheme.accents, id: \.key) { accent in
                         Button { store.updateSettings { $0.accent = accent.key } } label: {
@@ -48,18 +65,97 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.vertical, 6)
-                Picker("Fond", selection: Binding(get: { store.settings.background }, set: { value in store.updateSettings { $0.background = value } })) {
+                Picker("Ambiance de fond", selection: Binding(get: { store.settings.background }, set: { value in store.updateSettings { $0.background = value } })) {
                     ForEach(VeloursTheme.backgrounds, id: \.key) { background in
                         Text(background.name).tag(background.key)
                     }
                 }
-                Toggle("Vinyle animé", isOn: setting(\.animateVinyl))
-                Toggle("Couleurs de la pochette (halo, ambiance)", isOn: setting(\.coverAmbience))
+                TextField("Nom de votre espace", text: Binding(get: { store.settings.displayName }, set: { value in store.updateSettings { $0.displayName = value.isEmpty ? "Mon espace" : value } }))
                 Toggle("Reprendre le style du PC à chaque récupération", isOn: setting(\.followPCStyle))
             }
             .listRowBackground(theme.panel)
 
-            Section("Son") {
+            Section {
+                ForEach(Typography.choices, id: \.key) { choice in
+                    Button { store.updateSettings { $0.typography = choice.key } } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(choice.name.uppercased()).font(.ui(size: 10, weight: .bold)).tracking(1.2)
+                                .foregroundStyle(store.settings.typography == choice.key ? theme.accent : theme.muted)
+                            Text("Le son a du style.").font(Typography.display(24, scheme: choice.key)).foregroundStyle(theme.text)
+                            Text(choice.detail).font(Typography.body(13, weight: .regular, scheme: choice.key)).foregroundStyle(theme.muted)
+                            Text(choice.faces).font(.ui(size: 10)).foregroundStyle(theme.muted)
+                            Text(store.settings.typography == choice.key ? "✓  Police sélectionnée" : "Choisir cette police")
+                                .font(.ui(size: 11, weight: .semibold))
+                                .foregroundStyle(store.settings.typography == choice.key ? theme.accent : theme.text)
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("Des lettres qui donnent le ton")
+            } footer: {
+                Text("Trois signatures typographiques pour les titres et les menus. Le changement s’applique immédiatement à tout Velours.")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
+                Toggle("Adapter la lumière à la pochette du morceau", isOn: setting(\.coverAmbience))
+                VStack(alignment: .leading) {
+                    Text("Intensité de la lumière").font(.ui(size: 13)).foregroundStyle(theme.muted)
+                    Slider(value: number(\.lightIntensity), in: 0...1)
+                }
+                Picker("Douceur du changement de couleur", selection: Binding(get: { store.settings.lightTransition < 1.7 ? 1.2 : (store.settings.lightTransition < 3 ? 2.2 : 4.0) },
+                                                                          set: { value in store.updateSettings { $0.lightTransition = value } })) {
+                    Text("Rapide").tag(1.2)
+                    Text("Douce").tag(2.2)
+                    Text("Très douce").tag(4.0)
+                }
+            } header: {
+                Text("La couleur de votre musique")
+            } footer: {
+                Text("Des halos lumineux reprennent les couleurs de la pochette. Une pochette absente retrouve votre couleur d’accent manuelle. Les effets restent doux pour garder les titres lisibles.")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
+                Toggle("Afficher l’éclipse en fond pendant la lecture", isOn: setting(\.eclipseBackground))
+                Toggle("Animer les barres avec la musique", isOn: setting(\.eclipsePulse))
+                VStack(alignment: .leading) {
+                    Text("Intensité du fond").font(.ui(size: 13)).foregroundStyle(theme.muted)
+                    Slider(value: number(\.eclipseIntensity), in: 0...1)
+                    Text("Sensibilité des barres").font(.ui(size: 13)).foregroundStyle(theme.muted)
+                    Slider(value: number(\.eclipseSensitivity), in: 0.5...2.5)
+                    Text("Décalage visuel : \(Int(store.settings.eclipseDelayMs)) ms").font(.ui(size: 13)).foregroundStyle(theme.muted)
+                    Slider(value: number(\.eclipseDelayMs), in: -250...250, step: 10)
+                }
+                Text(eclipse.status).font(.ui(size: 12)).foregroundStyle(theme.accent)
+            } header: {
+                Text("Éclipse en fond")
+            } footer: {
+                Text("Un fond qui prend les couleurs de la pochette. Les barres suivent les basses, les médiums et les aigus avec une montée rapide et une descente douce. Une valeur positive retarde la lumière si vos écouteurs Bluetooth ajoutent de la latence.")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
+                Toggle("Animer le disque et les notes pendant la lecture", isOn: Binding(get: { store.settings.animateVinyl }, set: { value in
+                    player.vinylSpeedChanged()
+                    store.updateSettings { $0.animateVinyl = value }
+                }))
+                Picker("Vitesse de rotation", selection: Binding(get: { store.settings.vinylSeconds < 1.5 ? 1.333333 : (store.settings.vinylSeconds > 4 ? 8.0 : 1.8) },
+                                                              set: { value in player.vinylSpeedChanged(); store.updateSettings { $0.vinylSeconds = value } })) {
+                    Text("33⅓ tours").tag(1.8)
+                    Text("45 tours").tag(1.333333)
+                    Text("Détendue").tag(8.0)
+                }
+            } header: {
+                Text("La platine 33 tours")
+            } footer: {
+                Text("La pochette tourne pendant l’écoute : des notes de musique flottent autour du disque. En pause, le bras se retire et les notes disparaissent.")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
                 NavigationLink { EqualizerView() } label: {
                     HStack {
                         Label("Égaliseur", systemImage: "slider.vertical.3")
@@ -67,6 +163,47 @@ struct SettingsView: View {
                         Text(store.settings.equalizer.enabled ? "Activé" : "Désactivé").foregroundStyle(theme.muted)
                     }
                 }
+                Toggle("Animation d’ouverture de Velours au démarrage", isOn: setting(\.startupAnimation))
+                Button("Revoir l’animation") { replayIntro = true }
+            } header: {
+                Text("Votre signature sonore")
+            } footer: {
+                Text("Basses, 10 bandes et préréglages. Les réglages s’appliquent pendant la lecture et restent mémorisés.")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
+                Toggle("Afficher les titres de façon compacte", isOn: setting(\.compact))
+                Picker("Taille des pochettes (albums)", selection: Binding(get: { store.settings.coverSize > 200 ? 240.0 : (store.settings.coverSize < 150 ? 120.0 : 180.0) },
+                                                                         set: { value in store.updateSettings { $0.coverSize = value } })) {
+                    Text("Petites").tag(120.0)
+                    Text("Moyennes").tag(180.0)
+                    Text("Grandes").tag(240.0)
+                }
+            } header: {
+                Text("À votre rythme")
+            }
+            .listRowBackground(theme.panel)
+
+            Section {
+                Button { showImporter = true } label: { Label("Importer depuis Fichiers", systemImage: "folder") }
+                Button { Task { await importer.importInbox() } } label: { Label("Importer le dossier « À importer »", systemImage: "tray.and.arrow.down") }
+                if !store.data.hiddenAlbums.isEmpty {
+                    Button { store.restoreAlbums() } label: { Label("Restaurer des albums (\(store.data.hiddenAlbums.count))", systemImage: "arrow.uturn.backward") }
+                }
+                Button("Réinitialiser l’apparence") {
+                    store.updateSettings { s in
+                        s.accent = "lime"; s.background = "charcoal"; s.coverSize = 180; s.compact = false; s.displayName = "Mon espace"
+                        s.typography = "studio"; s.coverAmbience = true; s.lightIntensity = 0.65; s.lightTransition = 2.2
+                        s.eclipsePulse = true; s.eclipseIntensity = 0.78; s.eclipseSensitivity = 1.05; s.eclipseDelayMs = 0; s.eclipseBackground = true
+                        s.animateVinyl = true; s.vinylSeconds = 1.8
+                    }
+                    player.vinylSpeedChanged()
+                }
+            } header: {
+                Text("Votre collection locale")
+            } footer: {
+                Text("Vous pouvez aussi déposer vos musiques dans Fichiers › Sur mon iPhone › Velours › À importer : elles sont ajoutées à l'ouverture de Velours. Les noms, pochettes et réglages personnalisés restent dans Velours.")
             }
             .listRowBackground(theme.panel)
 
@@ -86,9 +223,9 @@ struct SettingsView: View {
             .listRowBackground(theme.panel)
 
             Section {
-                LabeledContent("Version", value: "Velours iPhone 1.0")
-                Text("Les téléchargements YouTube et les clips se font sur Velours PC. Ensuite : Récupérer ma bibliothèque PC. Seuls les nouveaux fichiers sont copiés.")
-                    .font(.system(size: 13))
+                LabeledContent("Version", value: "Velours iPhone 1.1")
+                Text("Votre musique, à votre façon. Sans compte et sans abonnement. Les téléchargements se font sur Velours PC, puis arrivent sur l’iPhone.")
+                    .font(.ui(size: 13))
                     .foregroundStyle(theme.muted)
             } header: {
                 Text("À propos")
@@ -96,12 +233,19 @@ struct SettingsView: View {
             .listRowBackground(theme.panel)
         }
         .scrollContentBackground(.hidden)
-        .background(theme.background.ignoresSafeArea())
+        .background(VeloursBackdrop(eclipse: false))
         .navigationTitle("Réglages")
+        .navigationBarTitleDisplayMode(.inline)
         .miniPlayer()
         .task { refreshSizes() }
+        .fullScreenCover(isPresented: $replayIntro) { StartupIntro(visible: $replayIntro) }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await importer.importFiles(urls); refreshSizes() } }
+        }
+        .confirmationDialog("Oublier ce PC ?", isPresented: $askForget, titleVisibility: .visible) {
+            Button("Oublier", role: .destructive) { remote.forgetPC() }
+        } message: {
+            Text("Les téléchargements en attente resteront en attente. Une nouvelle récupération reliera de nouveau l’iPhone.")
         }
         .confirmationDialog("Supprimer tous les clips vidéo ?", isPresented: $askRemoveClips, titleVisibility: .visible) {
             Button("Supprimer les clips", role: .destructive) {
@@ -166,7 +310,7 @@ struct EqualizerView: View {
                 Toggle(isOn: Binding(get: { eq.enabled }, set: { on in change { $0.enabled = on } })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Égaliseur").font(.display(22)).foregroundStyle(theme.text)
-                        Text(eq.enabled ? "Activé sur toute la musique" : "Désactivé").font(.system(size: 13)).foregroundStyle(theme.muted)
+                        Text(eq.enabled ? "Activé sur toute la musique" : "Désactivé").font(.ui(size: 13)).foregroundStyle(theme.muted)
                     }
                 }
 
@@ -188,12 +332,12 @@ struct EqualizerView: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(0..<10, id: \.self) { i in
                         VStack(spacing: 6) {
-                            Text(String(format: "%+.0f", eq.bands[i])).font(.system(size: 10).monospacedDigit()).foregroundStyle(theme.muted)
+                            Text(String(format: "%+.0f", eq.bands[i])).font(.ui(size: 10).monospacedDigit()).foregroundStyle(theme.muted)
                             Slider(value: band(i), in: -12...12, step: 1)
                                 .frame(width: 170)
                                 .rotationEffect(.degrees(-90))
                                 .frame(width: 30, height: 170)
-                            Text(EqualizerView.labels[i]).font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.text)
+                            Text(EqualizerView.labels[i]).font(.ui(size: 10, weight: .semibold)).foregroundStyle(theme.text)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -243,6 +387,7 @@ struct SyncView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var sync: PCSync
     @EnvironmentObject var player: PlayerModel
+    @EnvironmentObject var remote: RemoteDownloads
     @State private var address = ""
     @State private var code = ""
     @State private var clips = true
@@ -283,12 +428,12 @@ struct SyncView: View {
             Section {
                 Button {
                     focused = false
-                    sync.start(address: address, code: code, clips: clips, player: player)
+                    sync.start(address: address, code: code, clips: clips, player: player, remote: remote)
                 } label: {
                     HStack {
                         Spacer()
                         Label(sync.isRunning ? "Copie en cours…" : "Récupérer ma bibliothèque", systemImage: "arrow.down.circle.fill")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.ui(size: 17, weight: .semibold))
                         Spacer()
                     }
                 }
@@ -310,10 +455,10 @@ struct SyncView: View {
                     Text(sync.message)
                         .foregroundStyle(sync.phase == .failed ? Color(hex: 0xFFAA93) : theme.text)
                     if !sync.detail.isEmpty {
-                        Text(sync.detail).font(.system(size: 13).monospacedDigit()).foregroundStyle(theme.muted)
+                        Text(sync.detail).font(.ui(size: 13).monospacedDigit()).foregroundStyle(theme.muted)
                     }
                     if sync.isRunning {
-                        Text("Gardez Velours ouvert et l'écran allumé pendant la copie.").font(.system(size: 13)).foregroundStyle(theme.muted)
+                        Text("Gardez Velours ouvert et l'écran allumé pendant la copie.").font(.ui(size: 13)).foregroundStyle(theme.muted)
                     }
                 }
                 .listRowBackground(theme.panel)
@@ -332,11 +477,11 @@ struct SyncView: View {
     private func step(_ number: Int, _ text: String, _ theme: VeloursTheme) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text("\(number)")
-                .font(.system(size: 13, weight: .bold))
+                .font(.ui(size: 13, weight: .bold))
                 .foregroundStyle(theme.ink)
                 .frame(width: 24, height: 24)
                 .background(theme.accent, in: Circle())
-            Text(text).font(.system(size: 14)).foregroundStyle(theme.text)
+            Text(text).font(.ui(size: 14)).foregroundStyle(theme.text)
         }
     }
 }
