@@ -1,0 +1,307 @@
+import SwiftUI
+import AVKit
+
+/// Grande vue « En écoute » : vinyle animé, ou clip vidéo intégré avec halo aux couleurs de la pochette.
+struct NowPlayingView: View {
+    @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var player: PlayerModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var glow: Color = .clear
+    @State private var dragging = false
+    @State private var dragValue: Double = 0
+    @State private var showQueue = false
+    @State private var showEqualizer = false
+    @State private var showPlaylist = false
+
+    var body: some View {
+        let theme = store.theme
+        let song = player.displayed
+        ZStack {
+            backdrop(theme)
+            VStack(spacing: 18) {
+                topBar(theme)
+                Spacer(minLength: 0)
+                stage(song)
+                Spacer(minLength: 0)
+                info(theme, song)
+                progress(theme)
+                controls(theme)
+                SystemVolumeView(tint: theme.accentUI)
+                    .frame(height: 30)
+                    .padding(.horizontal, 4)
+                bottomBar(theme, song)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+        }
+        .coverGlow(song?.cover, into: $glow)
+        .sheet(isPresented: $showQueue) { QueueView() }
+        .sheet(isPresented: $showEqualizer) { NavigationStack { EqualizerView() } }
+        .sheet(isPresented: $showPlaylist) {
+            if let song = song { PlaylistPicker(songIDs: [song.id]) }
+        }
+        .fullScreenCover(isPresented: $player.clipFullscreen) { fullscreen }
+    }
+
+    // MARK: Fond : couleur de la pochette qui diffuse depuis le haut
+
+    private func backdrop(_ theme: VeloursTheme) -> some View {
+        ZStack {
+            theme.background
+            RadialGradient(colors: [glow.opacity(0.55), glow.opacity(0.12), .clear], center: .top, startRadius: 20, endRadius: 560)
+            LinearGradient(colors: [.clear, theme.background.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 1.4), value: glow)
+    }
+
+    private func topBar(_ theme: VeloursTheme) -> some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(theme.text.opacity(0.08), in: Circle())
+            }
+            Spacer()
+            Text(player.isClipActive ? "CLIP VIDÉO" : "EN ÉCOUTE")
+                .font(.system(size: 12, weight: .bold))
+                .tracking(1.6)
+                .foregroundStyle(theme.muted)
+            Spacer()
+            Menu {
+                if let song = player.displayed {
+                    Button { showPlaylist = true } label: { Label("Ajouter à une playlist…", systemImage: "music.note.list") }
+                    Button { store.toggleFavorite(song.id) } label: { Label("Favori", systemImage: "heart") }
+                }
+                Button { showEqualizer = true } label: { Label("Égaliseur", systemImage: "slider.vertical.3") }
+                Button { showQueue = true } label: { Label("File de lecture", systemImage: "list.bullet") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(theme.text.opacity(0.08), in: Circle())
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.text)
+    }
+
+    // MARK: Vinyle ou clip
+
+    @ViewBuilder
+    private func stage(_ song: Song?) -> some View {
+        if player.isClipActive, let clipPlayer = player.clipPlayer {
+            ZStack {
+                RoundedRectangle(cornerRadius: 40, style: .continuous)
+                    .fill(RadialGradient(colors: [glow.opacity(0.6), glow.opacity(0)], center: .center, startRadius: 40, endRadius: 280))
+                    .padding(-34)
+                    .blur(radius: 12)
+                    .allowsHitTesting(false)
+                ClipLayerView(player: clipPlayer)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(glow.opacity(0.5), lineWidth: 1))
+                    .shadow(color: glow.opacity(0.4), radius: 26)
+                    .onTapGesture(count: 2) { player.clipFullscreen = true }
+                    .onTapGesture { player.toggleClip() }
+                if !player.clipPlaying {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 64))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .shadow(radius: 10)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            VinylView(coverPath: song?.cover, glow: glow)
+                .frame(maxWidth: 400)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func info(_ theme: VeloursTheme, _ song: Song?) -> some View {
+        let favorite = song.flatMap { store.song($0.id)?.favorite } ?? false
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(song?.title ?? "Rien en lecture")
+                    .font(.display(27))
+                    .foregroundStyle(theme.text)
+                    .lineLimit(2)
+                Text(song.map { $0.artist + " · " + $0.album } ?? "Choisissez un titre dans votre bibliothèque")
+                    .font(.system(size: 15))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let song = song {
+                Button { store.toggleFavorite(song.id) } label: {
+                    Image(systemName: favorite ? "heart.fill" : "heart")
+                        .font(.system(size: 24))
+                        .foregroundStyle(favorite ? theme.accent : theme.text)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func progress(_ theme: VeloursTheme) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let total = max(1, player.duration)
+            let current = dragging ? dragValue : min(total, player.position())
+            VStack(spacing: 2) {
+                Slider(value: Binding(get: { current }, set: { dragValue = $0 }), in: 0...total, onEditingChanged: { editing in
+                    if editing {
+                        dragValue = current
+                        dragging = true
+                    } else {
+                        player.seek(to: dragValue)
+                        dragging = false
+                    }
+                })
+                HStack {
+                    Text(formatTime(current))
+                    Spacer()
+                    Text("-" + formatTime(max(0, total - current)))
+                }
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(theme.muted)
+            }
+        }
+    }
+
+    private func controls(_ theme: VeloursTheme) -> some View {
+        HStack {
+            Button { player.toggleShuffle() } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(player.shuffle ? theme.accent : theme.muted)
+                    .frame(width: 44, height: 44)
+            }
+            Spacer()
+            Button { player.previous() } label: {
+                Image(systemName: "backward.fill").font(.system(size: 28)).frame(width: 54, height: 54)
+            }
+            Spacer()
+            Button { player.toggle() } label: {
+                Image(systemName: player.anyPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundStyle(theme.ink)
+                    .frame(width: 80, height: 80)
+                    .background(theme.accent, in: Circle())
+                    .shadow(color: theme.accent.opacity(0.35), radius: 16)
+            }
+            Spacer()
+            Button { player.next() } label: {
+                Image(systemName: "forward.fill").font(.system(size: 28)).frame(width: 54, height: 54)
+            }
+            Spacer()
+            Button { player.cycleRepeat() } label: {
+                Image(systemName: player.repeatMode == 2 ? "repeat.1" : "repeat")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(player.repeatMode > 0 ? theme.accent : theme.muted)
+                    .frame(width: 44, height: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.text)
+    }
+
+    private func bottomBar(_ theme: VeloursTheme, _ song: Song?) -> some View {
+        HStack(spacing: 10) {
+            RoutePickerView(tint: UIColor(theme.text), active: theme.accentUI)
+                .frame(width: 40, height: 40)
+            Spacer()
+            if player.isClipActive {
+                Button { player.clipFullscreen = true } label: {
+                    Label("Plein écran", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(AccentButtonStyle(accent: theme.accent, ink: theme.ink, filled: false))
+                Button { player.closeClip(resumeMusic: true) } label: {
+                    Label("Musique", systemImage: "opticaldisc")
+                }
+                .buttonStyle(AccentButtonStyle(accent: theme.accent, ink: theme.ink))
+            } else if let song = song, store.hasClip(song) {
+                Button { player.openClip(song) } label: {
+                    Label("Regarder le clip", systemImage: "play.rectangle.fill")
+                }
+                .buttonStyle(AccentButtonStyle(accent: theme.accent, ink: theme.ink))
+            }
+            Spacer()
+            Button { showQueue = true } label: {
+                Image(systemName: "list.bullet").font(.system(size: 19, weight: .semibold)).frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(theme.text)
+        }
+    }
+
+    // MARK: Plein écran natif (image dans l'image, AirPlay)
+
+    @ViewBuilder
+    private var fullscreen: some View {
+        if let clipPlayer = player.clipPlayer {
+            ZStack(alignment: .topLeading) {
+                FullscreenVideoView(player: clipPlayer)
+                    .ignoresSafeArea()
+                Button { player.clipFullscreen = false } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .padding(16)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .onAppear { AppDelegate.setLandscape(true) }
+            .onDisappear { AppDelegate.setLandscape(false) }
+        } else {
+            Color.black.ignoresSafeArea().onAppear { player.clipFullscreen = false }
+        }
+    }
+}
+
+struct QueueView: View {
+    @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var player: PlayerModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let theme = store.theme
+        let songs = player.queueSongs
+        NavigationStack {
+            List {
+                if let current = player.current {
+                    Section("En cours") {
+                        SongRow(song: current).listRowBackground(theme.panel)
+                    }
+                }
+                Section("À suivre") {
+                    if player.upNext.isEmpty {
+                        Text("Fin de la file de lecture.").foregroundStyle(theme.muted).listRowBackground(theme.panel)
+                    }
+                    ForEach(Array(songs.enumerated()), id: \.offset) { offset, song in
+                        if offset > player.index {
+                            Button { player.jump(to: offset) } label: { SongRow(song: song) }
+                                .buttonStyle(.plain)
+                                .listRowBackground(theme.panel)
+                                .swipeActions {
+                                    Button(role: .destructive) { player.removeFromQueue(song.id) } label: { Label("Retirer", systemImage: "minus.circle") }
+                                }
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
+            .navigationTitle("File de lecture")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
