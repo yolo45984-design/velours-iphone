@@ -1,12 +1,19 @@
-# Velours iPhone 1.0
+# Velours iPhone 1.1
 
-La même Velours que sur ton PC, sur ton iPhone : bibliothèque, albums, artistes, playlists,
-favoris, vinyle animé, halo aux couleurs des pochettes, égaliseur 10 bandes + basses, et les
-**clips vidéo intégrés** (plein écran, image dans l'image, AirPlay). Lecture écran verrouillé,
-Centre de contrôle et écouteurs.
+La même Velours que sur ton PC, sur ton iPhone :
+- **Accueil** comme sur PC : vos artistes (photo ou initiales), vos playlists en relief (carrousel 3D),
+  les albums à redécouvrir en grandes pochettes, la mini-platine.
+- **Animation d'ouverture**, **platine 33 tours** complète (bras qui se pose et suit le morceau,
+  notes qui flottent, 33⅓ / 45 tours / détendue), **éclipse en fond** dont les 64 barres suivent le
+  spectre du morceau, **lumière aux couleurs de la pochette**, typographies Studio / Éditorial / Douce.
+- Bibliothèque, favoris, récents, clips, albums personnels, playlists avec pochette et description,
+  modifier un titre et sa pochette, sélection de plusieurs titres, égaliseur 10 bandes + basses.
+- **Clips vidéo intégrés** (plein écran, image dans l'image, AirPlay), écran verrouillé, Centre de contrôle.
+- **Onglet Télécharger** : lien YouTube, « Chercher une musique » (titre, album, artiste) et
+  « Avec le clip vidéo ». Velours PC (3.6 ou plus) fait le téléchargement, puis tout arrive sur
+  l'iPhone. Si le PC n'est pas joignable, la demande attend et part toute seule au retour.
 
-Les musiques et les clips viennent de **Velours PC 3.5** par le Wi-Fi (les téléchargements
-YouTube se font sur le PC). Tu peux aussi importer des fichiers depuis l'app Fichiers.
+L'iPhone est relié au PC pendant **Réglages › Récupérer ma bibliothèque PC**.
 
 ---
 
