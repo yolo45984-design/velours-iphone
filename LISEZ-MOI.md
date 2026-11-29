@@ -10,6 +10,9 @@ YouTube se font sur le PC). Tu peux aussi importer des fichiers depuis l'app Fic
 
 ---
 
+**Dernière version prête à installer :**
+https://github.com/yolo45984-design/velours-iphone/releases/latest/download/Velours.ipa
+
 ## 1. Compiler sur GitHub
 
 1. Crée un nouveau dépôt sur GitHub (par exemple `velours-iphone`).
