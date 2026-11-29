@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -41,6 +44,7 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry Velours.ipa Payload
           ls -la Velours.ipa
+          unzip -l Velours.ipa | grep -E "Velours.app/(Velours|Info.plist|Assets.car)$"
 
       - name: Télécharger Velours.ipa
         uses: actions/upload-artifact@v4
@@ -48,6 +52,17 @@ jobs:
           name: Velours-iPhone-ipa
           path: Velours.ipa
           if-no-files-found: error
+
+      - name: Publier Velours.ipa (page Releases, lien direct)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete derniere-version --yes --cleanup-tag || true
+          gh release create derniere-version Velours.ipa \
+            --title "Velours iPhone — dernière version" \
+            --notes "Compilé automatiquement le $(date -u '+%d/%m/%Y à %H:%M') UTC (commit ${GITHUB_SHA::7}). Installez Velours.ipa avec Sideloadly." \
+            --latest
 
       - name: Journal de compilation (en cas d'erreur)
         if: failure()
