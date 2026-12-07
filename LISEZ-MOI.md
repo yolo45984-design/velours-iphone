@@ -1,6 +1,11 @@
-# Velours iPhone 1.1
+# Velours iPhone 1.2
 
 La même Velours que sur ton PC, sur ton iPhone :
+- **Nouveau en 1.2 : mode paysage.** Tourne l'iPhone : Velours passe à l'horizontale avec un
+  **menu latéral** (logo, pastille lumineuse qui glisse d'une page à l'autre, badge des
+  téléchargements, disque en cours qui tourne : touche-le pour « En écoute »). « En écoute » se
+  met en deux colonnes (disque ou clip à gauche, commandes à droite), les albums s'affichent
+  plus nombreux. Réglages › « Faire pivoter l’écran » pour rester en portrait.
 - **Accueil** comme sur PC : vos artistes (photo ou initiales), vos playlists en relief (carrousel 3D),
   les albums à redécouvrir en grandes pochettes, la mini-platine.
 - **Animation d'ouverture**, **platine 33 tours** complète (bras qui se pose et suit le morceau,

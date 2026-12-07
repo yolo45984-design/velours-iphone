@@ -111,8 +111,8 @@ struct DownloadsView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if selecting {
                 SelectionBar(selection: $selection, ordered: inbox) { selecting = false }
-            } else if player.displayed != nil {
-                MiniPlayer().padding(.horizontal, 10).padding(.bottom, 6)
+            } else {
+                BottomMiniPlayer()
             }
         }
         .sheet(isPresented: $showSearch) { CatalogSearchView() }

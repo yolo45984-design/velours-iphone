@@ -235,8 +235,8 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if selecting {
                 SelectionBar(selection: $selection, ordered: songs) { selecting = false }
-            } else if player.displayed != nil {
-                MiniPlayer().padding(.horizontal, 10).padding(.bottom, 6)
+            } else {
+                BottomMiniPlayer()
             }
         }
         .onChange(of: mode) { _, _ in selecting = false; selection.removeAll() }
@@ -288,12 +288,15 @@ struct ArtistView: View {
 struct AlbumsView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var actions: SongActions
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var query = ""
 
     var body: some View {
         let theme = store.theme
         let albums = store.albums.filter { query.isEmpty || ($0.title + " " + $0.artist).velourKey.contains(query.velourKey) }
-        let columns = store.settings.coverSize > 200 ? 1 : (store.settings.coverSize < 150 ? 3 : 2)
+        let portraitColumns = store.settings.coverSize > 200 ? 1 : (store.settings.coverSize < 150 ? 3 : 2)
+        // À l'horizontale : plus de pochettes par ligne (2, 4 ou 5 selon la taille choisie).
+        let columns = verticalSizeClass == .compact ? (portraitColumns == 3 ? 5 : portraitColumns * 2) : portraitColumns
         ScrollView {
             if albums.isEmpty {
                 EmptyState(icon: "square.stack", title: "Aucun album", text: "Vos albums apparaissent ici dès que votre musique est sur l'iPhone.")

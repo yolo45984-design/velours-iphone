@@ -1,16 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// Velours reste en portrait ; seul le clip en plein écran peut pivoter.
+/// Velours pivote avec l'iPhone (mode paysage avec menu latéral).
+/// Réglages › « Faire pivoter l’écran » peut la garder en portrait ; le clip en plein écran pivote toujours.
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    static var allowLandscape = false
+    static var rotationEnabled = true
+    static var clipFullscreen = false
 
-    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        return AppDelegate.allowLandscape ? .allButUpsideDown : .portrait
+    static var orientations: UIInterfaceOrientationMask {
+        return (rotationEnabled || clipFullscreen) ? .allButUpsideDown : .portrait
     }
 
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        return AppDelegate.orientations
+    }
+
+    /// Clip en plein écran : toujours libre de pivoter.
     @MainActor static func setLandscape(_ allowed: Bool) {
-        allowLandscape = allowed
+        clipFullscreen = allowed
+        refreshOrientation()
+    }
+
+    /// Réglage « Faire pivoter l’écran ».
+    @MainActor static func setRotation(_ enabled: Bool) {
+        guard rotationEnabled != enabled else { return }
+        rotationEnabled = enabled
+        refreshOrientation()
+    }
+
+    @MainActor private static func refreshOrientation() {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         for window in scene.windows {
             var controller = window.rootViewController
@@ -19,7 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 controller = current.presentedViewController
             }
         }
-        if !allowed {
+        if orientations == .portrait {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
         }
     }
@@ -77,30 +95,44 @@ struct RootView: View {
     @EnvironmentObject var importer: Importer
     @EnvironmentObject var remote: RemoteDownloads
     @EnvironmentObject var actions: SongActions
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var tab = 0
     @State private var intro: Bool? = nil
 
     var body: some View {
         let theme = store.theme
-        TabView(selection: $tab) {
-            NavigationStack { HomeView(tab: $tab) }
-                .tabItem { Label("Accueil", systemImage: "house.fill") }
-                .tag(0)
-            NavigationStack { LibraryView() }
-                .tabItem { Label("Bibliothèque", systemImage: "music.note.list") }
-                .tag(1)
-            NavigationStack { DownloadsView() }
-                .tabItem { Label("Télécharger", systemImage: "arrow.down.circle.fill") }
-                .badge(remote.activeCount)
-                .tag(2)
-            NavigationStack { AlbumsView() }
-                .tabItem { Label("Albums", systemImage: "square.stack.fill") }
-                .tag(3)
-            NavigationStack { PlaylistsView() }
-                .tabItem { Label("Playlists", systemImage: "music.note.house.fill") }
-                .tag(4)
+        // iPhone à l'horizontale : menu latéral à gauche, la barre du bas disparaît.
+        // Le TabView reste le même dans les deux sens : chaque onglet garde sa page ouverte en pivotant.
+        let landscape = verticalSizeClass == .compact
+        HStack(spacing: 0) {
+            if landscape {
+                SideMenu(tab: $tab)
+            }
+            TabView(selection: $tab) {
+                NavigationStack { HomeView(tab: $tab) }
+                    .landscapeTabBar()
+                    .tabItem { Label(VeloursTab.home.title, systemImage: VeloursTab.home.icon) }
+                    .tag(VeloursTab.home.rawValue)
+                NavigationStack { LibraryView() }
+                    .landscapeTabBar()
+                    .tabItem { Label(VeloursTab.library.title, systemImage: VeloursTab.library.icon) }
+                    .tag(VeloursTab.library.rawValue)
+                NavigationStack { DownloadsView() }
+                    .landscapeTabBar()
+                    .tabItem { Label(VeloursTab.downloads.title, systemImage: VeloursTab.downloads.icon) }
+                    .badge(remote.activeCount)
+                    .tag(VeloursTab.downloads.rawValue)
+                NavigationStack { AlbumsView() }
+                    .landscapeTabBar()
+                    .tabItem { Label(VeloursTab.albums.title, systemImage: VeloursTab.albums.icon) }
+                    .tag(VeloursTab.albums.rawValue)
+                NavigationStack { PlaylistsView() }
+                    .landscapeTabBar()
+                    .tabItem { Label(VeloursTab.playlists.title, systemImage: VeloursTab.playlists.icon) }
+                    .tag(VeloursTab.playlists.rawValue)
+            }
+            .tint(theme.accent)
         }
-        .tint(theme.accent)
         .background(theme.background.ignoresSafeArea())
         .modifier(SongActionHost(active: !player.showNowPlaying))
         .sheet(isPresented: $player.showNowPlaying) {
@@ -123,7 +155,9 @@ struct RootView: View {
         }
         .onAppear {
             if intro == nil { intro = store.settings.startupAnimation && !UIAccessibility.isReduceMotionEnabled }
+            AppDelegate.setRotation(store.settings.rotation)
         }
+        .onChange(of: store.settings.rotation) { _, enabled in AppDelegate.setRotation(enabled) }
         .task { await importer.importInbox(silent: true) }
         .task { remote.wake() }
         .task(id: player.displayed?.cover) { await refreshAmbience() }
@@ -139,15 +173,12 @@ struct RootView: View {
 }
 
 /// Mini-lecteur au-dessus des onglets (à ajouter en bas de chaque page).
+/// En paysage, la page laisse aussi la barre du bas au menu latéral.
 struct MiniPlayerInset: ViewModifier {
-    @EnvironmentObject var player: PlayerModel
-
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if player.displayed != nil {
-                MiniPlayer().padding(.horizontal, 10).padding(.bottom, 6)
-            }
-        }
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { BottomMiniPlayer() }
+            .landscapeTabBar()
     }
 }
 

@@ -299,10 +299,13 @@ struct AlbumCarousel: View {
     let albums: [AlbumGroup]
     @Binding var tab: Int
     @State private var current: String? = nil
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         let theme = store.theme
         let index = albums.firstIndex(where: { $0.id == current }) ?? 0
+        // À l'horizontale, deux grandes pochettes côte à côte (et un bout de la suivante).
+        let share: CGFloat = verticalSizeClass == .compact ? 0.42 : 0.82
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 SectionTitle(title: "À redécouvrir, à votre rythme")
@@ -320,7 +323,7 @@ struct AlbumCarousel: View {
                 LazyHStack(spacing: 16) {
                     ForEach(albums) { album in
                         AlbumCarouselCard(album: album)
-                            .containerRelativeFrame(.horizontal) { length, _ in length * 0.82 }
+                            .containerRelativeFrame(.horizontal) { length, _ in length * share }
                             .id(album.id)
                     }
                 }

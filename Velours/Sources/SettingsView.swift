@@ -173,6 +173,7 @@ struct SettingsView: View {
             .listRowBackground(theme.panel)
 
             Section {
+                Toggle("Faire pivoter l’écran (mode paysage)", isOn: setting(\.rotation))
                 Toggle("Afficher les titres de façon compacte", isOn: setting(\.compact))
                 Picker("Taille des pochettes (albums)", selection: Binding(get: { store.settings.coverSize > 200 ? 240.0 : (store.settings.coverSize < 150 ? 120.0 : 180.0) },
                                                                          set: { value in store.updateSettings { $0.coverSize = value } })) {
@@ -182,6 +183,8 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("À votre rythme")
+            } footer: {
+                Text("Tournez l’iPhone : Velours passe à l’horizontale, avec son menu sur le côté et « En écoute » en deux colonnes.")
             }
             .listRowBackground(theme.panel)
 
@@ -196,7 +199,7 @@ struct SettingsView: View {
                         s.accent = "lime"; s.background = "charcoal"; s.coverSize = 180; s.compact = false; s.displayName = "Mon espace"
                         s.typography = "studio"; s.coverAmbience = true; s.lightIntensity = 0.65; s.lightTransition = 2.2
                         s.eclipsePulse = true; s.eclipseIntensity = 0.78; s.eclipseSensitivity = 1.05; s.eclipseDelayMs = 0; s.eclipseBackground = true
-                        s.animateVinyl = true; s.vinylSeconds = 1.8
+                        s.animateVinyl = true; s.vinylSeconds = 1.8; s.rotation = true
                     }
                     player.vinylSpeedChanged()
                 }
@@ -223,7 +226,7 @@ struct SettingsView: View {
             .listRowBackground(theme.panel)
 
             Section {
-                LabeledContent("Version", value: "Velours iPhone 1.1")
+                LabeledContent("Version", value: "Velours iPhone 1.2")
                 Text("Votre musique, à votre façon. Sans compte et sans abonnement. Les téléchargements se font sur Velours PC, puis arrivent sur l’iPhone.")
                     .font(.ui(size: 13))
                     .foregroundStyle(theme.muted)
@@ -378,6 +381,7 @@ struct EqualizerView: View {
         .background(theme.background.ignoresSafeArea())
         .navigationTitle("Égaliseur")
         .navigationBarTitleDisplayMode(.inline)
+        .landscapeTabBar()
     }
 }
 
@@ -468,6 +472,7 @@ struct SyncView: View {
         .background(theme.background.ignoresSafeArea())
         .navigationTitle("Ma bibliothèque PC")
         .navigationBarTitleDisplayMode(.inline)
+        .landscapeTabBar()
         .onAppear {
             if address.isEmpty { address = store.settings.lastAddress }
             clips = store.settings.syncClips

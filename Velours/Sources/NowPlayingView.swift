@@ -14,28 +14,33 @@ struct NowPlayingView: View {
     @State private var showQueue = false
     @State private var showEqualizer = false
     @State private var showPlaylist = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         let theme = store.theme
         let song = player.displayed
         ZStack {
             backdrop(theme)
-            VStack(spacing: 18) {
-                topBar(theme)
-                Spacer(minLength: 0)
-                stage(song)
-                Spacer(minLength: 0)
-                info(theme, song)
-                progress(theme)
-                controls(theme)
-                SystemVolumeView(tint: theme.accentUI)
-                    .frame(height: 30)
-                    .padding(.horizontal, 4)
-                bottomBar(theme, song)
+            if verticalSizeClass == .compact {
+                landscape(theme, song)
+            } else {
+                VStack(spacing: 18) {
+                    topBar(theme)
+                    Spacer(minLength: 0)
+                    stage(song)
+                    Spacer(minLength: 0)
+                    info(theme, song)
+                    progress(theme)
+                    controls(theme)
+                    SystemVolumeView(tint: theme.accentUI)
+                        .frame(height: 30)
+                        .padding(.horizontal, 4)
+                    bottomBar(theme, song)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
         }
         .coverGlow(song?.cover, into: $glow)
         .modifier(SongActionHost(active: true))
@@ -45,6 +50,34 @@ struct NowPlayingView: View {
             if let song = song { PlaylistPicker(songIDs: [song.id]) }
         }
         .fullScreenCover(isPresented: $player.clipFullscreen) { fullscreen }
+    }
+
+    // MARK: À l'horizontale : le disque (ou le clip) à gauche, les commandes à droite
+
+    private func landscape(_ theme: VeloursTheme, _ song: Song?) -> some View {
+        GeometryReader { proxy in
+            let panel = min(420, max(290, proxy.size.width * (player.isClipActive ? 0.40 : 0.47)))
+            HStack(spacing: 26) {
+                stage(song)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 10) {
+                    topBar(theme)
+                    Spacer(minLength: 0)
+                    info(theme, song, compact: true)
+                    progress(theme)
+                    controls(theme, compact: true)
+                    SystemVolumeView(tint: theme.accentUI)
+                        .frame(height: 26)
+                        .padding(.horizontal, 4)
+                    bottomBar(theme, song)
+                }
+                .frame(width: panel)
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 6)
     }
 
     // MARK: Fond : couleur de la pochette qui diffuse depuis le haut
@@ -142,14 +175,14 @@ struct NowPlayingView: View {
         }
     }
 
-    private func info(_ theme: VeloursTheme, _ song: Song?) -> some View {
+    private func info(_ theme: VeloursTheme, _ song: Song?, compact: Bool = false) -> some View {
         let favorite = song.flatMap { store.song($0.id)?.favorite } ?? false
         return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 4) {
                 Text(song?.title ?? "Rien en lecture")
-                    .font(.display(27))
+                    .font(.display(compact ? 23 : 27))
                     .foregroundStyle(theme.text)
-                    .lineLimit(2)
+                    .lineLimit(compact ? 1 : 2)
                 Text(song.map { $0.artist + " · " + $0.album } ?? "Choisissez un titre dans votre bibliothèque")
                     .font(.ui(size: 15))
                     .foregroundStyle(theme.muted)
@@ -193,8 +226,10 @@ struct NowPlayingView: View {
         }
     }
 
-    private func controls(_ theme: VeloursTheme) -> some View {
-        HStack {
+    private func controls(_ theme: VeloursTheme, compact: Bool = false) -> some View {
+        let big: CGFloat = compact ? 64 : 80
+        let side: CGFloat = compact ? 46 : 54
+        return HStack {
             Button { player.toggleShuffle() } label: {
                 Image(systemName: "shuffle")
                     .font(.ui(size: 19, weight: .semibold))
@@ -203,20 +238,20 @@ struct NowPlayingView: View {
             }
             Spacer()
             Button { player.previous() } label: {
-                Image(systemName: "backward.fill").font(.ui(size: 28)).frame(width: 54, height: 54)
+                Image(systemName: "backward.fill").font(.ui(size: compact ? 24 : 28)).frame(width: side, height: side)
             }
             Spacer()
             Button { player.toggle() } label: {
                 Image(systemName: player.anyPlaying ? "pause.fill" : "play.fill")
-                    .font(.ui(size: 32, weight: .bold))
+                    .font(.ui(size: compact ? 26 : 32, weight: .bold))
                     .foregroundStyle(theme.ink)
-                    .frame(width: 80, height: 80)
+                    .frame(width: big, height: big)
                     .background(theme.accent, in: Circle())
                     .shadow(color: theme.accent.opacity(0.35), radius: 16)
             }
             Spacer()
             Button { player.next() } label: {
-                Image(systemName: "forward.fill").font(.ui(size: 28)).frame(width: 54, height: 54)
+                Image(systemName: "forward.fill").font(.ui(size: compact ? 24 : 28)).frame(width: side, height: side)
             }
             Spacer()
             Button { player.cycleRepeat() } label: {

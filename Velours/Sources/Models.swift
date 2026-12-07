@@ -68,6 +68,7 @@ struct AppSettings: Codable, Equatable {
     var eclipseDelayMs: Double = 0
     var startupAnimation: Bool = true
     var compact: Bool = false
+    var rotation: Bool = true                 // l'écran pivote (mode paysage avec menu latéral)
     var coverSize: Double = 180
     var followPCStyle: Bool = true
     var shuffle: Bool = false
@@ -215,6 +216,7 @@ extension AppSettings {
         eclipseDelayMs = c.value(.eclipseDelayMs, base.eclipseDelayMs)
         startupAnimation = c.value(.startupAnimation, base.startupAnimation)
         compact = c.value(.compact, base.compact)
+        rotation = c.value(.rotation, base.rotation)
         coverSize = c.value(.coverSize, base.coverSize)
         followPCStyle = c.value(.followPCStyle, base.followPCStyle)
         shuffle = c.value(.shuffle, base.shuffle)
